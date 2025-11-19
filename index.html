@@ -1,0 +1,187 @@
+<!doctype html>
+
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>دودة تلاحق الإصبع — انميشن</title>
+  <style>
+    :root{ --bg:#0f1724; --worm:#8be9a8; --worm2:#50fa7b; --tongue:#ff6b6b }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg),#071021);display:flex;align-items:center;justify-content:center;font-family:system-ui,Segoe UI,Roboto,'Noto Naskh Arabic';}
+    .stage{width:100%;max-width:900px;height:600px;background:radial-gradient(circle at 10% 10%, rgba(255,255,255,0.03), transparent 10%), linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,0.6);position:relative;overflow:hidden}
+    canvas{display:block;width:100%;height:100%}
+    .hint{position:absolute;left:12px;bottom:12px;color:rgba(255,255,255,0.7);font-size:14px}
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="c"></canvas>
+    <div class="hint"> حساني الورد ضد الحرارة والبرد </div>
+  </div><script>
+// دودة تلاحق المؤشر / الإصبع مع لسان يخرج عندما تقترب
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let DPR = window.devicePixelRatio || 1;
+function resize(){
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.floor(rect.width * DPR);
+  canvas.height = Math.floor(rect.height * DPR);
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// خصائص الهدف (المؤشر / الاصبع)
+let target = { x: canvas.width/2/DPR, y: canvas.height/2/DPR };
+let isTouching = false;
+
+// متابعة اللمس/فأرة
+function setTarget(x,y){
+  target.x = x;
+  target.y = y;
+}
+
+window.addEventListener('mousemove', e => { setTarget(e.clientX - canvas.getBoundingClientRect().left, e.clientY - canvas.getBoundingClientRect().top); isTouching = true; });
+window.addEventListener('touchstart', e => { isTouching = true; setTarget(e.touches[0].clientX - canvas.getBoundingClientRect().left, e.touches[0].clientY - canvas.getBoundingClientRect().top); });
+window.addEventListener('touchmove', e => { setTarget(e.touches[0].clientX - canvas.getBoundingClientRect().left, e.touches[0].clientY - canvas.getBoundingClientRect().top); e.preventDefault(); }, {passive:false});
+window.addEventListener('mouseleave', ()=> isTouching = false);
+window.addEventListener('touchend', ()=> isTouching = false);
+
+// انشاء الدودة كمصفوفة قطع
+const SEGMENTS = 18;
+const segs = [];
+for(let i=0;i<SEGMENTS;i++){
+  segs.push({ x: canvas.width/2/DPR - i*8, y: canvas.height/2/DPR, r: 10 - i*0.45 });
+}
+
+// معلمات الحركة
+const speed = 0.15; // سرعة الاقتراب للراس
+const followTightness = 0.35; // كيف تتبع القطع بعضها
+
+function dist(a,b){
+  const dx=a.x-b.x, dy=a.y-b.y; return Math.sqrt(dx*dx+dy*dy);
+}
+
+function lerp(a,b,t){ return a + (b-a)*t; }
+
+function drawWorm(){
+  // خلفية شفافة خفيفة
+  ctx.clearRect(0,0,canvas.width/DPR,canvas.height/DPR);
+
+  // حساب حركة الرأس باتجاه الهدف
+  const head = segs[0];
+  // إذا ما في تفاعل، نتحرك بتموج بطيء
+  if(!isTouching){
+    const t = Date.now()/1000;
+    const cx = canvas.width/2/DPR + Math.cos(t*0.6)*40;
+    const cy = canvas.height/2/DPR + Math.sin(t*0.9)*30;
+    head.x = lerp(head.x, cx, speed*0.4);
+    head.y = lerp(head.y, cy, speed*0.4);
+  } else {
+    head.x = lerp(head.x, target.x, speed);
+    head.y = lerp(head.y, target.y, speed);
+  }
+
+  // كل قطعة تتبع قطعة امامها
+  for(let i=1;i<segs.length;i++){
+    const prev = segs[i-1];
+    const cur = segs[i];
+    const dx = prev.x - cur.x;
+    const dy = prev.y - cur.y;
+    cur.x = lerp(cur.x, prev.x - dx*followTightness, 0.5);
+    cur.y = lerp(cur.y, prev.y - dy*followTightness, 0.5);
+  }
+
+  // رسم جسم الدودة باستخدام طريق منحني
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // ظل خفيف
+  for(let s=segs.length-1;s>=0;s--){
+    const p = segs[s];
+    ctx.beginPath();
+    ctx.globalAlpha = 0.08 + (1 - s/segs.length)*0.4;
+    ctx.fillStyle = '#000000';
+    ctx.ellipse(p.x+4, p.y+6, p.r+6, p.r+3, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // جسم متدرج
+  for(let s=segs.length-1;s>=0;s--){
+    const p = segs[s];
+    const t = s/segs.length;
+    const grad = ctx.createRadialGradient(p.x - p.r*0.2, p.y - p.r*0.2, p.r*0.2, p.x, p.y, p.r*1.6);
+    grad.addColorStop(0, `rgba(255,255,255,${0.08 + (1-t)*0.2})`);
+    grad.addColorStop(0.4, `rgba(0,0,0,0)`);
+    ctx.beginPath();
+    ctx.fillStyle = grad;
+    ctx.ellipse(p.x, p.y, p.r+1, p.r*0.9, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // الغلاف الخارجي
+    ctx.beginPath();
+    ctx.globalAlpha = 1;
+    const colorMix = (1-t)*0.6;
+    const r1 = Math.round(139 + colorMix*80); // base green-ish
+    const g1 = Math.round(233 - colorMix*120);
+    const b1 = Math.round(168 - colorMix*120);
+    ctx.fillStyle = `rgb(${r1},${g1},${b1})`;
+    ctx.ellipse(p.x, p.y, p.r, p.r*0.9, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // عيون على الرأس
+    if(s===0){
+      // عيون
+      ctx.beginPath(); ctx.fillStyle = '#111'; ctx.ellipse(p.x - p.r*0.4, p.y - p.r*0.25, p.r*0.25, p.r*0.25, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.fillStyle = '#111'; ctx.ellipse(p.x + p.r*0.4, p.y - p.r*0.25, p.r*0.25, p.r*0.25, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.fillStyle = '#fff'; ctx.ellipse(p.x - p.r*0.34, p.y - p.r*0.33, p.r*0.08, p.r*0.08, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.fillStyle = '#fff'; ctx.ellipse(p.x + p.r*0.46, p.y - p.r*0.33, p.r*0.08, p.r*0.08, 0, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // لسان يظهر عندما الرأس قريب من الهدف
+  const headPos = segs[0];
+  const distance = Math.hypot(headPos.x - target.x, headPos.y - target.y);
+  const tongueMax = 60; // طول لسان أقصى
+  const show = Math.max(0, 1 - distance / 220); // 0..1
+  if(show>0.02){
+    const tongueLen = tongueMax * Math.pow(show,1.6);
+    const ang = Math.atan2(target.y - headPos.y, target.x - headPos.x);
+    const tipX = headPos.x + Math.cos(ang) * (headPos.r + tongueLen);
+    const tipY = headPos.y + Math.sin(ang) * (headPos.r + tongueLen);
+
+    // خط اللسان
+    ctx.beginPath();
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.95 * show;
+    ctx.strokeStyle = '#ff6b6b';
+    ctx.moveTo(headPos.x + Math.cos(ang) * (headPos.r*0.6), headPos.y + Math.sin(ang) * (headPos.r*0.6));
+    ctx.quadraticCurveTo((headPos.x+tipX)/2 + Math.cos(ang+Math.PI/2)*8*show, (headPos.y+tipY)/2 + Math.sin(ang+Math.PI/2)*8*show, tipX, tipY);
+    ctx.stroke();
+
+    // طرف اللسان
+    ctx.beginPath(); ctx.fillStyle = '#ff3b3b'; ctx.ellipse(tipX, tipY, 6 + 5*show, 4 + 3*show, 0, 0, Math.PI*2); ctx.fill();
+
+    // تأثير "اللمس" إذا تلامس
+    if(distance < headPos.r + 8){
+      // نبضة صغيرة
+      for(let i=0;i<3;i++){
+        ctx.beginPath(); ctx.globalAlpha = 0.12; ctx.fillStyle = '#fff'; ctx.ellipse(target.x + (Math.random()-0.5)*6, target.y + (Math.random()-0.5)*6, 6 + i*3, 6 + i*3, 0, 0, Math.PI*2); ctx.fill();
+      }
+    }
+  }
+
+  ctx.globalAlpha = 1;
+}
+
+// حلقة الرسوم
+function loop(){
+  drawWorm();
+  requestAnimationFrame(loop);
+}
+loop();
+
+</script></body>
+</html>
